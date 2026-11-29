@@ -234,6 +234,7 @@ pub enum Cmd {
     /// 测试某个邮箱的连接（授权码只在内存里传给工作线程）。
     MailTest(mail::Account, String),
     MailManage(crate::mail_manage::Request),
+    MailTranslate(crate::mail_translate::Request),
     /// v0.5.6：用临时密码试连日历，成功后才允许落盘。
     CalendarTest(calendar::Config, String),
     /// 让外壳立即同步一次日历。
@@ -622,6 +623,7 @@ pub(crate) struct LyricsState {
 pub(crate) struct MailState {
     pub privacy:crate::mail_privacy::Privacy,
     pub manage:crate::mail_manage_ui::State,
+    pub translate:crate::mail_translate::State,
     pub accounts: Vec<mail::Account>,
     /// 每个账号的连接状态，键是邮箱小写。
     pub status: HashMap<String, mail::Status>,
@@ -1362,11 +1364,55 @@ impl App {
     }
 
     /// 收信服务推来的事件；历史邮件静默，新邮件进入通知队列。
+    pub(crate) fn mail_translated(&mut self, done: crate::mail_translate::Completed) {
+        match done.result {
+            Ok(translated) => {
+                self.mail.translate.entries.insert(done.key.clone(), crate::mail_translate::Status::Ready(translated));
+                self.mail.translate.active.insert(done.key);
+            }
+            Err(error) => {
+                self.mail.translate.active.remove(&done.key);
+                self.mail.translate.entries.insert(done.key, crate::mail_translate::Status::Error(error));
+            }
+        }
+    }
+
+    pub(crate) fn mail_toggle_translate(&mut self, raw: &mail::Item, out_cmds: Option<&mut Vec<Cmd>>) {
+        let k = crate::mail_translate::key(&raw.account, raw.uid);
+        if self.mail.translate.is_loading(&k) {
+            return;
+        }
+        if matches!(self.mail.translate.entries.get(&k), Some(crate::mail_translate::Status::Ready(_))) {
+            if !self.mail.translate.active.remove(&k) {
+                self.mail.translate.active.insert(k);
+            }
+            return;
+        }
+        let safe = self.display_mail(raw);
+        let lines = self.mail_body_lines(&safe).as_ref().clone();
+        let request = crate::mail_translate::Request {
+            key: k.clone(),
+            subject: safe.subject,
+            lines,
+            target_lang: self.settings.mail_translate_lang.clone(),
+            api_url: self.settings.mail_translate_api_url.clone(),
+            api_model: self.settings.mail_translate_api_model.clone(),
+        };
+        self.mail.translate.entries.insert(k.clone(), crate::mail_translate::Status::Loading);
+        self.mail.translate.active.insert(k);
+        if let Some(cmds) = out_cmds {
+            cmds.push(Cmd::MailTranslate(request));
+        } else {
+            self.pending.push(Cmd::MailTranslate(request));
+        }
+    }
+
     pub fn mail_event(&mut self, ev: mail::Event) {
         if !self.module_on(MAIL_PAGE){return;}
         let watching=|email:&str|self.mail_active() && self.mail.accounts.iter().any(|a|a.enabled && a.email.eq_ignore_ascii_case(email));
         match ev {
             mail::Event::Managed(done)=>self.mail_managed(done),
+            mail::Event::Translated(done)=>self.mail_translated(done),
             mail::Event::Status { account, status } => {
                 if !watching(&account){return;}
                 if status==mail::Status::Ready{

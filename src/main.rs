@@ -1240,6 +1240,7 @@ impl eframe::App for Shell {
                 },
                 Cmd::MailTest(account,password)=>match &self.mail {Some(mail)=>mail.test(account,password),None=>self.app.say(module_off())},
                 Cmd::MailManage(request)=>match &self.mail {Some(mail)=>mail.manage(request),None=>self.app.say(module_off())},
+                Cmd::MailTranslate(request)=>match &self.mail {Some(mail)=>mail.translate(request),None=>self.app.say(module_off())},
                 Cmd::CalendarTest(cfg,password)=>match &self.cal {Some(cal)=>cal.test(cfg,password),None=>self.app.say(module_off())},
                 Cmd::CalendarSync=>match &self.cal {Some(cal)=>cal.sync_now(),None=>self.app.say(module_off())},
                 Cmd::CalendarMonth(month)=>if let Some(cal)=&self.cal {cal.view_month(month);},

@@ -376,6 +376,7 @@ pub enum Event {
     Mail { item: Item, new: bool },
     Test { account: String, ok: bool, note: String },
     Managed(crate::mail_manage::Completed),
+    Translated(crate::mail_translate::Completed),
 }
 
 // ---------------------------------------------------------------- 正文解析
@@ -896,6 +897,8 @@ mod service {
         ev: Receiver<Event>,
         manage: Sender<crate::mail_manage::Request>,
         done: Receiver<crate::mail_manage::Completed>,
+        translate: Sender<crate::mail_translate::Request>,
+        translated: Receiver<crate::mail_translate::Completed>,
     }
 
     impl Service {
@@ -906,7 +909,8 @@ mod service {
                 .name("daozai-mail".into())
                 .spawn(move || supervisor(cmd_rx, ev_tx));
             let (manage,done)=crate::mail_manage::start();
-            Self { cmd: cmd_tx, ev: ev_rx,manage,done }
+            let (translate,translated)=crate::mail_translate::start();
+            Self { cmd: cmd_tx, ev: ev_rx,manage,done,translate,translated }
         }
 
         pub fn sync(&self, accounts: &[Account], interval_secs: u32) {
@@ -919,8 +923,15 @@ mod service {
 
         pub fn manage(&self,request:crate::mail_manage::Request){let _=self.manage.send(request);}
 
+        pub fn translate(&self,request:crate::mail_translate::Request){let _=self.translate.send(request);}
+
         pub fn try_recv(&self) -> Option<Event> {
-            self.done.try_recv().ok().map(Event::Managed).or_else(||self.ev.try_recv().ok())
+            self.translated
+                .try_recv()
+                .ok()
+                .map(Event::Translated)
+                .or_else(|| self.done.try_recv().ok().map(Event::Managed))
+                .or_else(|| self.ev.try_recv().ok())
         }
     }
 
@@ -1570,6 +1581,7 @@ mod service {
         pub fn sync(&self, _accounts: &[Account], _interval_secs: u32) {}
         pub fn test(&self, _account: Account, _password: String) {}
         pub fn manage(&self,_request:crate::mail_manage::Request){}
+        pub fn translate(&self,_request:crate::mail_translate::Request){}
         pub fn try_recv(&self) -> Option<Event> {
             None
         }

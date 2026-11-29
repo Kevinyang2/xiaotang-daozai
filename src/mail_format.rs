@@ -20,7 +20,7 @@ pub enum Kind {
     Divider,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub kind: Kind,
     pub text: String,

@@ -77,7 +77,8 @@ impl App{
         self.mail.manage.pending.clear();
         self.mail.manage.next_refresh=0.0;
         self.mail.manage.message.clear();
-        self.pending.retain(|cmd|!matches!(cmd,Cmd::MailTest(..)|Cmd::MailSync|Cmd::MailManage(..)));
+        self.mail.translate.clear();
+        self.pending.retain(|cmd|!matches!(cmd,Cmd::MailTest(..)|Cmd::MailSync|Cmd::MailManage(..)|Cmd::MailTranslate(..)));
     }
     pub(crate) fn mail_manage_mode_changed(&mut self){
         self.mail.manage.trash.clear();self.mail.manage.trash_open=false;self.mail.manage.auto_read=None;

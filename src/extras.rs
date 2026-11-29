@@ -2919,6 +2919,55 @@ impl App {
                                 settings_hint(ui,crate::tr!("支持推送的邮箱实时收信；间隔只用于不支持推送的邮箱。", "Accounts with push get mail in real time. This interval applies to the other accounts."));
                             });
                         });
+                        settings_label(ui,crate::tr!("邮件翻译", "Mail Translation"));
+                        settings_card(ui,|ui|{
+                            let mut lang_idx:u8=match self.settings.mail_translate_lang.as_str(){"en"=>1,"ja"=>2,_=>0};
+                            settings_control_row_right(ui,crate::tr!("目标语言", "Target Language"),|ui|{
+                                if settings_segmented(ui,&mut lang_idx,&[(0,"简体中文"),(1,"English"),(2,"日本語")],72.0){
+                                    self.settings.mail_translate_lang=match lang_idx{1=>"en",2=>"ja",_=>"zh-CN"}.into();
+                                    self.mail.translate.clear();
+                                }
+                            });
+                            settings_hint(ui,crate::tr!("默认免密钥免费翻译（自动遵循系统代理）。如需更高质量，可在下方填写 OpenAI 兼容大模型接口（如 DeepSeek / OpenAI）。", "Uses free zero-config translation by default (follows system proxy). Optionally enter an OpenAI-compatible API below (e.g. DeepSeek / OpenAI)."));
+                            ui.separator();
+                            let url_before=self.settings.mail_translate_api_url.clone();
+                            settings_control_row(ui,crate::tr!("接口地址", "API URL"),SETTINGS_LABEL_W,|ui|{
+                                ui.add_sized([ui.available_width().max(160.0),28.0],egui::TextEdit::singleline(&mut self.settings.mail_translate_api_url).vertical_align(egui::Align::Center).hint_text(crate::tr!("留空使用免费翻译，如 https://api.deepseek.com/v1", "Leave blank for free mode, e.g. https://api.openai.com/v1")))
+                            });
+                            if url_before!=self.settings.mail_translate_api_url{self.mail.translate.clear();}
+                            let model_before=self.settings.mail_translate_api_model.clone();
+                            settings_control_row(ui,crate::tr!("模型名称", "Model"),SETTINGS_LABEL_W,|ui|{
+                                ui.add_sized([ui.available_width().max(160.0),28.0],egui::TextEdit::singleline(&mut self.settings.mail_translate_api_model).vertical_align(egui::Align::Center).hint_text(crate::tr!("留空默认 deepseek-chat，如 gpt-4o-mini", "Default: deepseek-chat, e.g. gpt-4o-mini")))
+                            });
+                            if model_before!=self.settings.mail_translate_api_model{self.mail.translate.clear();}
+                            let has_key=self.mail.translate.has_api_key();
+                            let key_w=(ui.available_width()-SETTINGS_LABEL_W-180.0).max(100.0);
+                            settings_control_row(ui,crate::tr!("API 密钥", "API Key"),SETTINGS_LABEL_W,|ui|{
+                                let r=ui.add_sized([key_w,28.0],egui::TextEdit::singleline(&mut self.mail.translate.api_key_draft).vertical_align(egui::Align::Center).password(!self.mail.translate.api_key_show).hint_text(if has_key{crate::tr!("已保存（输入新密钥可覆盖）", "Saved (type to replace)")}else{crate::tr!("仅存入系统凭据管理器", "Stored in Credential Manager")}));
+                                if ui.add_sized([44.0,28.0],egui::Button::new(if self.mail.translate.api_key_show{crate::tr!("隐藏", "Hide")}else{crate::tr!("显示", "Show")})).clicked(){self.mail.translate.api_key_show=!self.mail.translate.api_key_show;}
+                                if ui.add_sized([48.0,28.0],egui::Button::new(crate::tr!("保存", "Save"))).clicked(){
+                                    let trimmed=self.mail.translate.api_key_draft.trim().to_string();
+                                    if trimmed.is_empty(){
+                                        self.mail.translate.api_note=crate::tr!("请先输入 API 密钥", "Enter an API key first").into();
+                                    }else{
+                                        match crate::mail_translate::secrets::save(&trimmed){
+                                            Ok(())=>{self.mail.translate.api_key_draft.clear();self.mail.translate.refresh_api_key_state();self.mail.translate.clear();self.mail.translate.api_note=crate::tr!("翻译密钥已保存到系统凭据管理器", "Translation API key saved").into();}
+                                            Err(err)=>{self.mail.translate.api_note=err;}
+                                        }
+                                    }
+                                }
+                                if has_key && ui.add_sized([48.0,28.0],egui::Button::new(crate::tr!("清除", "Clear"))).clicked(){
+                                    crate::mail_translate::secrets::delete();
+                                    self.mail.translate.refresh_api_key_state();
+                                    self.mail.translate.clear();
+                                    self.mail.translate.api_note=crate::tr!("已清除保存的翻译密钥", "Saved translation API key cleared").into();
+                                }
+                                r
+                            });
+                            if !self.mail.translate.api_note.is_empty(){
+                                settings_hint(ui,&self.mail.translate.api_note.clone());
+                            }
+                        });
                         ui.horizontal(|ui|{
                             settings_label(ui,crate::tr!("邮箱账号", "Mail Accounts"));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::BOTTOM),|ui|{if ui.button(crate::tr!("＋ 添加邮箱", "＋ Add Account")).clicked(){add_mail=true;}});

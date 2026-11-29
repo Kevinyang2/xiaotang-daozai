@@ -75,7 +75,12 @@ impl App {
         let hidden=self.mail_code_hidden(&raw);
         let item=self.display_mail(&raw);
         let body=self.mail_body_lines(&item);
+        let tkey=crate::mail_translate::key(&raw.account,raw.uid);
+        let tr_loading=self.mail.translate.is_loading(&tkey);
+        let tr_active=(!hidden).then(||self.mail.translate.active_translation(&tkey).cloned()).flatten();
+        let tr_err=(!hidden).then(||self.mail.translate.error_of(&tkey).map(str::to_owned)).flatten();
         let mut reveal=false;
+        let mut do_translate=false;
         let focus=std::mem::take(&mut self.mail.reader_focus);
         let (mut close,mut link)=(false,None);
         let mut toggle=None;
@@ -88,9 +93,11 @@ impl App {
             if focus{ctx.send_viewport_cmd(egui::ViewportCommand::Focus);}
             close=ctx.input(|i|i.viewport().close_requested());
             if raw.code.is_some(){ctx.request_repaint_after(std::time::Duration::from_secs(1));}
+            if tr_loading{ctx.request_repaint_after(std::time::Duration::from_millis(120));}
             egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_rgb(25,25,27)).inner_margin(22)).show(ctx,|ui|{
                 ui.spacing_mut().item_spacing.y=8.0;
-                ui.add(egui::Label::new(egui::RichText::new(&item.subject).size(20.0).strong().color(Color32::WHITE)).wrap());
+                let shown_subject=tr_active.as_ref().map(|t|t.subject.as_str()).unwrap_or(item.subject.as_str());
+                ui.add(egui::Label::new(egui::RichText::new(shown_subject).size(20.0).strong().color(Color32::WHITE)).wrap());
                 egui::Grid::new("mail-reader-meta").spacing([12.0,5.0]).show(ui,|ui|{
                     for (label,text) in [(crate::tr!("发件人", "From"),&item.from),(crate::tr!("收件邮箱", "To"),&item.account),(crate::tr!("时间", "Time"),&item.time)]{
                         ui.label(egui::RichText::new(label).color(Color32::from_gray(160)));
@@ -104,7 +111,10 @@ impl App {
                         if ui.add_enabled(ready,egui::Button::new(if seen{crate::tr!("标为未读", "Mark unread")}else{crate::tr!("标为已读", "Mark read")})).clicked(){action=Some(crate::mail_manage::Action::Read{uid:raw.uid,seen:!seen});}
                         if ui.add_enabled(ready,egui::Button::new(crate::tr!("移到回收站", "Move to trash"))).clicked(){action=Some(crate::mail_manage::Action::Move{uid:raw.uid});}
                     }
+                    let tr_btn_text=if tr_loading{crate::tr!("翻译中…", "Translating…")}else if tr_active.is_some(){crate::tr!("显示原文", "Show original")}else{crate::tr!("一键翻译", "Translate")};
+                    if ui.add_enabled(!hidden&&!tr_loading,egui::Button::new(tr_btn_text)).clicked(){do_translate=true;}
                     if !self.mail.manage.message.is_empty(){ui.label(egui::RichText::new(&self.mail.manage.message).size(11.0).color(Color32::from_gray(160)));}
+                    else if let Some(err)=&tr_err{ui.label(egui::RichText::new(err).size(11.0).color(Color32::from_rgb(245,115,115)));}
                 });
                 if let Some(event)=&item.meeting {
                     ui.horizontal_wrapped(|ui|{
@@ -119,11 +129,12 @@ impl App {
                 ui.separator();
                 ui.label(egui::RichText::new(crate::tr!("鼠标滚轮或拖动右侧滚动条查看全文", "Scroll or drag the scrollbar to read the full message")).size(11.5).color(Color32::from_gray(160)));
                 ui.style_mut().spacing.scroll.floating=false;
+                let shown_body:&[mail_format::Line]=tr_active.as_ref().map(|t|t.body.as_slice()).unwrap_or(body.as_slice());
                 egui::ScrollArea::vertical().id_salt(("mail-reader-body",&item.account,item.uid)).auto_shrink([false,false]).show(ui,|ui|{
-                    if body.is_empty(){
+                    if shown_body.is_empty(){
                         ui.label(egui::RichText::new(crate::tr!("（这封邮件没有正文）", "(This message has no body)")).size(14.0).color(Color32::from_gray(200)));
                     }else{
-                        body_ui(ui,body.as_ref(),14.0);
+                        body_ui(ui,shown_body,14.0);
                     }
                     if !item.links.is_empty(){
                         ui.add_space(12.0);ui.separator();ui.label(egui::RichText::new(crate::tr!("邮件中的链接", "Links in this email")).strong());
@@ -134,6 +145,7 @@ impl App {
                 });
             });
         });
+        if do_translate&&!hidden&&!tr_loading{self.mail_toggle_translate(&raw,None);ctx.request_repaint();}
         if let Some(action)=action.filter(|_|self.mail_reader_ready(&raw,folder)){self.mail_manage_request(Some(&raw.account),folder,action);ctx.request_repaint();}
         if reveal{self.reveal_mail_code(&raw);ctx.request_repaint();}
         if let Some(event)=toggle{self.toggle_mail_event(&event);}

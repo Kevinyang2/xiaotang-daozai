@@ -1354,6 +1354,13 @@ impl App {
         let hidden=self.mail_code_hidden(raw);
         let display=self.display_mail(raw);let item=&display;
         let body=self.mail_body_lines(item);
+        let tkey=crate::mail_translate::key(&raw.account,raw.uid);
+        let tr_loading=self.mail.translate.is_loading(&tkey);
+        let tr_active=(!hidden).then(||self.mail.translate.active_translation(&tkey).cloned()).flatten();
+        let tr_err=(!hidden).then(||self.mail.translate.error_of(&tkey).map(str::to_owned)).flatten();
+        if tr_loading {
+            c.ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
+        }
         c.fill(36.0, 36.0, 347.0, 188.0, 11.0, theme::CARD);
         let back = c.hit(330.0, 42.0, 44.0, 14.0, ("mail-back", item.uid));
         let bh = c.hover_t(&back).0;
@@ -1365,23 +1372,42 @@ impl App {
         let folder=self.mail.manage.folder();let ready=self.mail_ready(&item.account,folder);
         let seen=self.mail_seen(raw,folder)==Some(true);
         let status=if folder==crate::mail_manage::Folder::Trash{crate::tr!("恢复", "Restore")}else if seen{crate::tr!("标为未读", "Mark unread")}else{crate::tr!("标为已读", "Mark read")};
-        c.text(215.0,50.0,status,9.0,W::Regular,if ready{theme::BLUE}else{theme::DIM},H::Right);
-        if c.hit(166.0,39.0,50.0,18.0,("mail-detail-seen",item.uid)).clicked()&&ready{
+        c.text(192.0,50.0,status,9.0,W::Regular,if ready{theme::BLUE}else{theme::DIM},H::Right);
+        if c.hit(144.0,39.0,49.0,18.0,("mail-detail-seen",item.uid)).clicked()&&ready{
             let action=if folder==crate::mail_manage::Folder::Trash{crate::mail_manage::Action::Move{uid:item.uid}}else{crate::mail_manage::Action::Read{uid:item.uid,seen:!seen}};
             self.mail_manage_request(Some(&item.account),folder,action);
         }
         if folder==crate::mail_manage::Folder::Inbox{
-            c.text(252.0,50.0,crate::tr!("删除", "Delete"),9.0,W::Regular,if ready{theme::RED}else{theme::DIM},H::Right);
-            if c.hit(220.0,39.0,35.0,18.0,("mail-detail-delete",item.uid)).on_hover_text(if self.settings.mail_sync_operations{crate::tr!("移到邮箱回收站", "Move to account trash")}else{crate::tr!("移到本机回收站，不更改邮箱", "Move to local trash")}).clicked()&&ready{self.mail_manage_request(Some(&item.account),folder,crate::mail_manage::Action::Move{uid:item.uid});}
+            c.text(224.0,50.0,crate::tr!("删除", "Delete"),9.0,W::Regular,if ready{theme::RED}else{theme::DIM},H::Right);
+            if c.hit(197.0,39.0,28.0,18.0,("mail-detail-delete",item.uid)).on_hover_text(if self.settings.mail_sync_operations{crate::tr!("移到邮箱回收站", "Move to account trash")}else{crate::tr!("移到本机回收站，不更改邮箱", "Move to local trash")}).clicked()&&ready{self.mail_manage_request(Some(&item.account),folder,crate::mail_manage::Action::Move{uid:item.uid});}
         }
-        let from = c.fit(&item.from, 11.5, W::Semibold, 112.0);
+        let tr_label=if tr_loading{crate::tr!("翻译中", "…")}else if tr_active.is_some(){crate::tr!("原文", "Orig")}else{crate::tr!("翻译", "Trans")};
+        let tr_tip=if hidden{
+            crate::tr!("隐藏验证码期间暂不可翻译", "Unavailable while verification code is hidden").to_string()
+        }else if tr_loading{
+            crate::tr!("正在翻译邮件标题和正文…", "Translating subject and body…").to_string()
+        }else if tr_active.is_some(){
+            crate::tr!("点击切回原文", "Click to show original").to_string()
+        }else if let Some(err)=&tr_err{
+            crate::tr!("{err}（点击重试）", "{err} (click to retry)";)
+        }else{
+            crate::tr!("一键翻译标题和正文", "Translate subject and body").to_string()
+        };
+        let tr_hit=c.hit(230.0,39.0,38.0,18.0,("mail-translate",&item.account,item.uid)).on_hover_text(tr_tip);
+        let tr_color=if hidden||tr_loading{theme::DIM}else if tr_active.is_some(){theme::GREEN}else if tr_err.is_some(){theme::RED}else if tr_hit.hovered(){theme::WHITE}else{theme::BLUE};
+        c.text(266.0,50.0,tr_label,9.5,W::Regular,tr_color,H::Right);
+        if tr_hit.clicked()&&!hidden&&!tr_loading{
+            self.mail_toggle_translate(raw,Some(cmds));
+        }
+        let from = c.fit(&item.from, 11.5, W::Semibold, 92.0);
         c.text(46.0, 50.0, &from, 11.5, W::Semibold, theme::WHITE, H::Left);
-        let read=c.hit(266.0,42.0,60.0,14.0,("mail-read",&item.account,item.uid)).on_hover_text(crate::tr!("在独立窗口阅读完整正文", "Read the full message in a separate window"));
-        c.text(324.0,50.0,crate::tr!("阅读全文", "Open email"),10.5,W::Regular,if read.hovered(){theme::BLUE}else{theme::GRAY},H::Right);
+        let read=c.hit(272.0,42.0,56.0,14.0,("mail-read",&item.account,item.uid)).on_hover_text(crate::tr!("在独立窗口阅读完整正文", "Read the full message in a separate window"));
+        c.text(326.0,50.0,crate::tr!("阅读全文", "Open email"),10.5,W::Regular,if read.hovered(){theme::BLUE}else{theme::GRAY},H::Right);
         if read.clicked(){self.mail_open_reader(raw);}
-        let subject = c.fit(&item.subject, 13.5, W::Semibold, 328.0);
+        let shown_subject=tr_active.as_ref().map(|t|t.subject.as_str()).unwrap_or(item.subject.as_str());
+        let subject = c.fit(shown_subject, 13.5, W::Semibold, 328.0);
         c.text(46.0, 73.0, &subject, 13.5, W::Semibold, theme::WHITE, H::Left);
-        c.hit(46.0,58.0,328.0,20.0,("mail-subject",&item.account,item.uid)).on_hover_text(&item.subject);
+        c.hit(46.0,58.0,328.0,20.0,("mail-subject",&item.account,item.uid)).on_hover_text(shown_subject);
         c.text(374.0, 92.0, &item.time, 10.0, W::Regular, Color32::from_gray(170), H::Right);
         let account=crate::tr!("收件邮箱：{account}", "To: {account}"; account=item.account);
         c.text(46.0,92.0,&c.fit(&account,10.0,W::Regular,230.0),10.0,W::Regular,Color32::from_gray(175),H::Left);
@@ -1396,9 +1422,10 @@ impl App {
         content.spacing_mut().item_spacing.y=6.0*c.s;
         content.style_mut().spacing.scroll.floating=false;
         content.spacing_mut().scroll.bar_width=4.0*c.s;
+        let shown_body:&[crate::mail_format::Line]=tr_active.as_ref().map(|t|t.body.as_slice()).unwrap_or(body.as_slice());
         let scroll=egui::ScrollArea::vertical().id_salt(("mail-body",&item.account,item.uid)).max_height(90.0*c.s).auto_shrink([false,false]).show(&mut content,|ui|{
-            if !body.is_empty() {
-                crate::mail_reader::body_ui(ui,body.as_ref(),11.5*c.s);
+            if !shown_body.is_empty() {
+                crate::mail_reader::body_ui(ui,shown_body,11.5*c.s);
             }else if item.links.is_empty(){
                 ui.label(egui::RichText::new(crate::tr!("（这封邮件没有正文）", "(This email has no body)")).font(c.font(12.0,W::Regular)).color(theme::DIM));
             }
@@ -1411,9 +1438,14 @@ impl App {
         });
 
         if c.live {self.content_scroll=Some((scroll.id,scroll.state.offset.y));}
-        if !self.mail.manage.message.is_empty(){
-            c.text(46.0,229.0,&c.fit(&self.mail.manage.message,8.0,W::Regular,130.0),8.0,W::Regular,theme::GRAY,H::Left);
-            c.hit(44.0,219.0,132.0,15.0,"mail-detail-status").on_hover_text(&self.mail.manage.message);
+        let status_msg=if !self.mail.manage.message.is_empty(){
+            Some((self.mail.manage.message.as_str(),theme::GRAY))
+        }else{
+            tr_err.as_deref().map(|e|(e,theme::RED))
+        };
+        if let Some((msg,color))=status_msg{
+            c.text(46.0,229.0,&c.fit(msg,8.0,W::Regular,320.0),8.0,W::Regular,color,H::Left);
+            c.hit(44.0,219.0,324.0,15.0,"mail-detail-status").on_hover_text(msg);
         }
         // 底部一行：会议时间（绿）优先，其次验证码（点一下复制）。
         c.seg((46.0,199.0),(374.0,199.0),0.6,Color32::from_gray(48));
