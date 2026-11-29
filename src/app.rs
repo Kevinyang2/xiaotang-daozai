@@ -637,6 +637,7 @@ pub(crate) struct MailState {
     pub form: MailForm,
     /// 面板里点开的邮件（账号 + uid，避免两个账号 uid 撞车）。
     pub open_uid: Option<(String, u32)>,
+    pub detail_expanded: bool,
     pub reading: Option<mail::Item>,
     pub reader_focus: bool,
     pub bell_at: Option<f64>,
@@ -1405,6 +1406,12 @@ impl App {
         } else {
             self.pending.push(Cmd::MailTranslate(request));
         }
+    }
+
+    pub(crate) fn mail_retranslate(&mut self, raw: &mail::Item, out_cmds: Option<&mut Vec<Cmd>>) {
+        let k = crate::mail_translate::key(&raw.account, raw.uid);
+        self.mail.translate.remove(&k);
+        self.mail_toggle_translate(raw, out_cmds);
     }
 
     pub fn mail_event(&mut self, ev: mail::Event) {
@@ -2410,7 +2417,7 @@ impl App {
             }
             if self.page==TODO_PAGE && self.plugins.has_card(){return PH+46.0;}
         }
-        if self.page==PERFORMANCE_PAGE {crate::performance_ui::PAGE_H}else if self.page==BLUETOOTH_PAGE {194.0}else if self.page==CALENDAR_PAGE {CALENDAR_H}else if self.page==WEATHER_PAGE {WEATHER_H}else if self.page==6{176.0}else if self.page==5&&self.mail.open_uid.is_some(){236.0}else{PH}
+        if self.page==PERFORMANCE_PAGE {crate::performance_ui::PAGE_H}else if self.page==BLUETOOTH_PAGE {194.0}else if self.page==CALENDAR_PAGE {CALENDAR_H}else if self.page==WEATHER_PAGE {WEATHER_H}else if self.page==6{176.0}else if self.page==5&&self.mail.open_uid.is_some(){if self.mail.detail_expanded{360.0}else{236.0}}else{PH}
     }
 
     // ---------------------------------------------------------------

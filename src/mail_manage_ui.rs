@@ -69,6 +69,7 @@ impl App{
         self.mail.reading=None;
         self.mail.reader_focus=false;
         self.mail.open_uid=None;
+        self.mail.detail_expanded=false;
         self.mail.testing=None;
         self.mail.note.clear();
         self.mail.form=Default::default();
@@ -215,10 +216,11 @@ impl App{
     }
     pub(crate) fn mail_open(&mut self,item:&Item){
         self.mail.open_uid=Some((item.account.clone(),item.uid));
+        self.mail.detail_expanded=false;
         self.mail.manage.auto_read=Some((item.account.clone(),item.uid));
     }
     pub(crate) fn mail_toggle_trash(&mut self){
-        self.mail.manage.trash_open=!self.mail.manage.trash_open;self.mail.open_uid=None;
+        self.mail.manage.trash_open=!self.mail.manage.trash_open;self.mail.open_uid=None;self.mail.detail_expanded=false;
         self.mail.manage.auto_read=None;self.mail.manage.next_refresh=0.0;self.mail.manage.message.clear();
     }
 }

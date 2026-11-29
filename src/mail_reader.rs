@@ -81,6 +81,7 @@ impl App {
         let tr_err=(!hidden).then(||self.mail.translate.error_of(&tkey).map(str::to_owned)).flatten();
         let mut reveal=false;
         let mut do_translate=false;
+        let mut do_retranslate=false;
         let focus=std::mem::take(&mut self.mail.reader_focus);
         let (mut close,mut link)=(false,None);
         let mut toggle=None;
@@ -112,8 +113,15 @@ impl App {
                         if ui.add_enabled(ready,egui::Button::new(crate::tr!("移到回收站", "Move to trash"))).clicked(){action=Some(crate::mail_manage::Action::Move{uid:raw.uid});}
                     }
                     let tr_btn_text=if tr_loading{crate::tr!("翻译中…", "Translating…")}else if tr_active.is_some(){crate::tr!("显示原文", "Show original")}else{crate::tr!("一键翻译", "Translate")};
-                    if ui.add_enabled(!hidden&&!tr_loading,egui::Button::new(tr_btn_text)).clicked(){do_translate=true;}
-                    if !self.mail.manage.message.is_empty(){ui.label(egui::RichText::new(&self.mail.manage.message).size(11.0).color(Color32::from_gray(160)));}
+                    let tr_fill=if tr_active.is_some(){Color32::from_rgb(36,92,62)}else{Color32::from_rgb(38,86,156)};
+                    let tr_btn=egui::Button::new(egui::RichText::new(tr_btn_text).color(Color32::WHITE)).fill(tr_fill);
+                    if ui.add_enabled(!hidden&&!tr_loading,tr_btn).clicked(){do_translate=true;}
+                    if !hidden&&!tr_loading&&(tr_active.is_some()||tr_err.is_some()){
+                        if ui.button(crate::tr!("重译", "Retry")).clicked(){do_retranslate=true;}
+                    }
+                    if let Some(tr)=&tr_active{
+                        ui.label(egui::RichText::new(crate::tr!("已翻译 · {}", "Translated · {}";tr.engine)).size(11.0).color(Color32::from_rgb(122,214,152)));
+                    }else if !self.mail.manage.message.is_empty(){ui.label(egui::RichText::new(&self.mail.manage.message).size(11.0).color(Color32::from_gray(160)));}
                     else if let Some(err)=&tr_err{ui.label(egui::RichText::new(err).size(11.0).color(Color32::from_rgb(245,115,115)));}
                 });
                 if let Some(event)=&item.meeting {
@@ -145,7 +153,8 @@ impl App {
                 });
             });
         });
-        if do_translate&&!hidden&&!tr_loading{self.mail_toggle_translate(&raw,None);ctx.request_repaint();}
+        if do_retranslate&&!hidden&&!tr_loading{self.mail_retranslate(&raw,None);ctx.request_repaint();}
+        else if do_translate&&!hidden&&!tr_loading{self.mail_toggle_translate(&raw,None);ctx.request_repaint();}
         if let Some(action)=action.filter(|_|self.mail_reader_ready(&raw,folder)){self.mail_manage_request(Some(&raw.account),folder,action);ctx.request_repaint();}
         if reveal{self.reveal_mail_code(&raw);ctx.request_repaint();}
         if let Some(event)=toggle{self.toggle_mail_event(&event);}

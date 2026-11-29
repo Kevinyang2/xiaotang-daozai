@@ -1361,12 +1361,15 @@ impl App {
         if tr_loading {
             c.ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
         }
-        c.fill(36.0, 36.0, 347.0, 188.0, 11.0, theme::CARD);
+        let expanded=self.mail.detail_expanded;
+        let extra_h=if expanded{124.0}else{0.0};
+        c.fill(36.0, 36.0, 347.0, 188.0 + extra_h, 11.0, theme::CARD);
         let back = c.hit(330.0, 42.0, 44.0, 14.0, ("mail-back", item.uid));
         let bh = c.hover_t(&back).0;
         c.text(374.0, 50.0, crate::tr!("返回", "Back"), 10.5, W::Regular, if bh > 0.5 { theme::WHITE } else { theme::GRAY }, H::Right);
         if back.clicked() {
             self.mail.open_uid = None;
+            self.mail.detail_expanded = false;
             return;
         }
         let folder=self.mail.manage.folder();let ready=self.mail_ready(&item.account,folder);
@@ -1414,16 +1417,21 @@ impl App {
         c.hit(46.0,80.0,230.0,16.0,("mail-account",&item.account,item.uid)).on_hover_text(&account);
 
         // 正文和链接共用滚动区域，会议与验证码操作保留在底部。
+        let body_h=90.0+extra_h;
         let mut content=egui::Ui::new(c.ui.ctx().clone(),egui::Id::new(("mail-content",&item.account,item.uid,c.live)),
-            egui::UiBuilder::new().max_rect(c.rect(46.0,104.0,328.0,90.0)).layer_id(c.painter.layer_id()).style(c.ui.style().clone()));
-        content.set_clip_rect(c.rect(46.0,104.0,328.0,90.0).intersect(c.painter.clip_rect()));
+            egui::UiBuilder::new().max_rect(c.rect(46.0,104.0,328.0,body_h)).layer_id(c.painter.layer_id()).style(c.ui.style().clone()));
+        content.set_clip_rect(c.rect(46.0,104.0,328.0,body_h).intersect(c.painter.clip_rect()));
         content.set_opacity(c.painter.opacity());
         if !c.live {content.disable();}
         content.spacing_mut().item_spacing.y=6.0*c.s;
         content.style_mut().spacing.scroll.floating=false;
         content.spacing_mut().scroll.bar_width=4.0*c.s;
         let shown_body:&[crate::mail_format::Line]=tr_active.as_ref().map(|t|t.body.as_slice()).unwrap_or(body.as_slice());
-        let scroll=egui::ScrollArea::vertical().id_salt(("mail-body",&item.account,item.uid)).max_height(90.0*c.s).auto_shrink([false,false]).show(&mut content,|ui|{
+        let scroll=egui::ScrollArea::vertical().id_salt(("mail-body",&item.account,item.uid)).max_height(body_h*c.s).auto_shrink([false,false]).show(&mut content,|ui|{
+            if expanded && subject != shown_subject {
+                ui.add(egui::Label::new(egui::RichText::new(shown_subject).font(c.font(12.0,W::Semibold)).color(theme::WHITE)).wrap());
+                ui.add_space(4.0*c.s);
+            }
             if !shown_body.is_empty() {
                 crate::mail_reader::body_ui(ui,shown_body,11.5*c.s);
             }else if item.links.is_empty(){
@@ -1444,12 +1452,12 @@ impl App {
             tr_err.as_deref().map(|e|(e,theme::RED))
         };
         if let Some((msg,color))=status_msg{
-            c.text(46.0,229.0,&c.fit(msg,8.0,W::Regular,320.0),8.0,W::Regular,color,H::Left);
-            c.hit(44.0,219.0,324.0,15.0,"mail-detail-status").on_hover_text(msg);
+            c.text(46.0,229.0+extra_h,&c.fit(msg,8.0,W::Regular,320.0),8.0,W::Regular,color,H::Left);
+            c.hit(44.0,219.0+extra_h,324.0,15.0,"mail-detail-status").on_hover_text(msg);
         }
-        // 底部一行：会议时间（绿）优先，其次验证码（点一下复制）。
-        c.seg((46.0,199.0),(374.0,199.0),0.6,Color32::from_gray(48));
-        let y = 214.0;
+        // 底部一行：会议时间（绿）优先，其次验证码（点一下复制）；右侧提供展开/收起箭头。
+        c.seg((46.0,199.0+extra_h),(374.0,199.0+extra_h),0.6,Color32::from_gray(48));
+        let y = 214.0 + extra_h;
         if hidden {
             c.text(46.0,y,crate::tr!("验证码已隐藏（不代表失效）", "Code hidden. It may still be valid."),11.0,W::Regular,theme::GRAY,H::Left);
             c.text(374.0,y,crate::tr!("查看 15 秒", "Reveal for 15s"),10.5,W::Regular,theme::BLUE,H::Right);
@@ -1469,6 +1477,33 @@ impl App {
                 cmds.push(Cmd::Copy(code.clone()));
                 self.code_copied(code);
             }
+        }
+        // 展开 / 收起箭头：不与左侧验证码或右侧日程/查看按钮冲突。
+        let exp_tip=if expanded{crate::tr!("收起邮件详情", "Collapse email")}else{crate::tr!("展开查看完整邮件", "Expand to read more")};
+        if !hidden && item.meeting.is_none() {
+            let exp_hit=c.hit(318.0,y-13.0,58.0,22.0,("mail-detail-expand",item.uid)).on_hover_text(exp_tip);
+            let exp_col=if exp_hit.hovered(){theme::WHITE}else{theme::BLUE};
+            let exp_label=if expanded{crate::tr!("收起", "Less")}else{crate::tr!("展开", "More")};
+            c.text(360.0,y,exp_label,10.0,W::Regular,exp_col,H::Right);
+            if expanded {
+                c.seg((364.5,y-2.0),(368.0,y-5.5),1.4,exp_col);
+                c.seg((368.0,y-5.5),(371.5,y-2.0),1.4,exp_col);
+            }else{
+                c.seg((364.5,y-5.5),(368.0,y-2.0),1.4,exp_col);
+                c.seg((368.0,y-2.0),(371.5,y-5.5),1.4,exp_col);
+            }
+            if exp_hit.clicked(){self.mail.detail_expanded=!self.mail.detail_expanded;}
+        }else{
+            let exp_hit=c.hit(256.0,y-13.0,26.0,22.0,("mail-detail-expand",item.uid)).on_hover_text(exp_tip);
+            let exp_col=if exp_hit.hovered(){theme::WHITE}else{theme::BLUE};
+            if expanded {
+                c.seg((265.5,y-2.0),(269.0,y-5.5),1.4,exp_col);
+                c.seg((269.0,y-5.5),(272.5,y-2.0),1.4,exp_col);
+            }else{
+                c.seg((265.5,y-5.5),(269.0,y-2.0),1.4,exp_col);
+                c.seg((269.0,y-2.0),(272.5,y-5.5),1.4,exp_col);
+            }
+            if exp_hit.clicked(){self.mail.detail_expanded=!self.mail.detail_expanded;}
         }
     }
 }
