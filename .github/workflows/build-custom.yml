@@ -20,7 +20,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal
 
       - name: Run mail_translate unit tests
-        run: cargo +stable test --locked --lib mail_translate --target x86_64-pc-windows-msvc
+        run: cargo +stable test --locked --lib --features record,sdk-js,sdk-material mail_translate --target x86_64-pc-windows-msvc
 
       - name: Build release daozai.exe
         env:
