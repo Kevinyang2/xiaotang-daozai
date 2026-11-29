@@ -265,10 +265,11 @@ fn rebuild_translated(req: &Request, mapping: &[Option<usize>], translated: &[St
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| line.text.clone());
+                let rich = line.rich && text.contains("**");
                 body.push(Line {
                     kind: line.kind,
                     text,
-                    rich: line.rich && text.contains("**"),
+                    rich,
                 });
             }
         }
